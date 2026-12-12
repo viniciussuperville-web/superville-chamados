@@ -184,6 +184,14 @@ label.falta input,label.falta textarea,label.falta .chips button,label.falta sel
 .balancas.falta .bal span{border-color:var(--vermelho)}
 /* Quantidade com − e + */
 .stepper{display:flex;align-items:center;gap:8px}
+.tamanhos{border:1.5px solid var(--borda);border-radius:14px;padding:10px 12px 8px;margin:4px 0 14px;background:#fff}
+.tamanhos.falta{border-color:#D93025;background:#FDF2F2}
+.tam-rot{display:block;font-weight:700;font-size:15px;margin-bottom:4px}.tam-rot small{font-weight:400;color:var(--muted);font-size:13px;margin-left:4px}
+.tam-linha{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border-radius:10px}
+.tam-linha.on{background:var(--verde-claro)}
+.tam-nome{display:flex;flex-direction:column;cursor:pointer;min-width:0}.tam-nome b{font-size:18px}.tam-nome small{color:var(--muted);font-size:13px}
+.tam-linha .stepper button{width:44px;height:44px}.tam-linha .stepper input{width:64px;max-width:64px}
+.tam-total{margin-top:6px;padding-top:8px;border-top:1px solid #EEF0F2;font-size:14px;color:var(--muted)}.tam-total b{color:var(--verde-esc)}
 .stepper button{flex:none;width:48px;height:48px;border-radius:12px;border:2px solid #D1D5DB;background:#fff;font-size:24px;font-weight:700;color:var(--txt);cursor:pointer;line-height:1}
 .stepper input{text-align:center;max-width:96px;font-size:18px;font-weight:700}
 #itens .item:only-child .x{visibility:hidden}
@@ -397,7 +405,7 @@ const FIREBASE_CONFIG = {
 };
 
 const LOJAS = ["Vila Romana"];                         // piloto. Depois: "Vila Leopoldina", "Santo Amaro", "Pio XI"
-const VERSAO_APP = "2026.11.24-7";                   // mude a cada publicação: telas abertas se atualizam sozinhas
+const VERSAO_APP = "2026.12.12-1";                   // mude a cada publicação: telas abertas se atualizam sozinhas
 const PRAZO_URGENTE_MIN = 15;                        // chamado URGENTE: prazo do escritório em minutos (vale para qualquer tipo) · fase de testes, pode mudar
 const PRAZO_NORMAL_H = 1;                            // chamado NORMAL: prazo do escritório em horas. Passou disso, vira urgente · fase de testes, pode mudar
 // Prazos antigos (chamados abertos antes de 24/11/2026 não guardavam o prazo): urgente 30 min, normal 2h
@@ -1264,7 +1272,7 @@ function marcarFalta(el, msg) {
 }
 function validar(form) {
   form.querySelectorAll(".falta").forEach(x => x.classList.remove("falta"));
-  const campos = [...form.querySelectorAll("input[required],select[required],textarea[required]")].filter(i => !i.disabled && !i.closest("[hidden]"));
+  const campos = [...form.querySelectorAll("input[required],select[required],textarea[required]")].filter(i => !i.disabled && !i.closest("[hidden]") && i.dataset.f !== "tamQtd");
   for (const i of campos) {
     const v = String(i.value || "").trim();
     const ruim = !v || (i.type === "number" && (+v < (+i.min || 0) || !Number.isFinite(+v)));
@@ -1274,6 +1282,10 @@ function validar(form) {
       if (!i.classList.contains("sr-sel")) setTimeout(() => i.focus({ preventScroll: true }), 350);
       return false;
     }
+  }
+  for (const box of form.querySelectorAll(".tamanhos")) {
+    if (box.closest("[hidden]") || box.querySelector("input").disabled) continue;
+    if (![...box.querySelectorAll("input")].some(i => (parseInt(i.value) || 0) > 0)) { marcarFalta(box, "Escolha o tamanho e quantas placas (toque no + do tamanho)."); return false; }
   }
   return true;
 }
@@ -1296,20 +1308,38 @@ function campoCodigo(nome = "codigo", rotulo = "Código interno ou de barras") {
   return `<label>${rotulo}<div class="cod-in"><input name="${nome}" required inputmode="numeric" autocomplete="off" data-f="cod" placeholder="Digite o código">${SCAN_OK ? `<button type="button" class="btn-scan" data-act="scan" aria-label="Ler código com a câmera">${ICONES.scan}</button>` : ""}</div></label><div class="cod-info"></div>${nome === "codigo" ? buscaNomeHTML() : ""}`;
 }
 const qtdHTML = (nome, rot, req) => `<label>${rot}<div class="stepper"><button type="button" data-act="menos" aria-label="Menos">−</button><input name="${nome}" type="number" min="1" step="1" value="1" inputmode="numeric" ${req ? "required" : "disabled"}><button type="button" data-act="mais" aria-label="Mais">+</button></div></label>`;
+// Placas: vários tamanhos no mesmo produto (ex.: 2 A4 e 4 A6)
+const tamanhosHTML = ativo => `<div class="tamanhos"><span class="tam-rot">Tamanho e quantidade <small>pode escolher mais de um</small></span>
+  ${TAMANHOS.map(([v, n]) => `<div class="tam-linha"><span class="tam-nome" data-act="tmais"><b>${v}</b><small>${esc(n.replace(/^\S+\s*/, "").replace(/[()]/g, ""))}</small></span>
+    <div class="stepper"><button type="button" data-act="tmenos" aria-label="Menos ${v}">−</button><input name="tam_${v}" type="number" min="0" step="1" value="0" inputmode="numeric" data-f="tamQtd" ${ativo ? "" : "disabled"}><button type="button" data-act="tmais" aria-label="Mais ${v}">+</button></div></div>`).join("")}
+  <div class="tam-total">Nenhuma placa escolhida ainda</div></div>`;
+function atualizarTamanhos(box) {
+  if (!box) return;
+  let tot = 0; const partes = [];
+  box.querySelectorAll(".tam-linha").forEach(l => { const inp = l.querySelector("input"), n = parseInt(inp.value) || 0; l.classList.toggle("on", n > 0); if (n > 0) { tot += n; partes.push(`${n} ${inp.name.slice(4)}`); } });
+  box.querySelector(".tam-total").innerHTML = tot ? `<b>${tot} placa${tot > 1 ? "s" : ""}</b> · ${partes.join(" + ")}` : "Nenhuma placa escolhida ainda";
+  if (tot) box.classList.remove("falta");
+}
+// junta os tamanhos do formulário: guarda o detalhe e mantém "tamanho" e o total para as telas antigas
+function juntarTamanhos(o, campoQtd) {
+  const tam = {}; let tot = 0;
+  for (const [v] of TAMANHOS) { const n = parseInt(o["tam_" + v]) || 0; delete o["tam_" + v]; if (n > 0) { tam[v] = n; tot += n; } }
+  if (!tot) return o;
+  o.tamanhos = tam; o.tamanho = Object.entries(tam).map(([v, n]) => `${n}× ${v}`).join(" + "); o[campoQtd] = String(tot);
+  return o;
+}
 function itemHTML(tipo) {
   const topo = `<div class="item-top"><b></b><button type="button" class="x" data-act="rmItem">Remover</button></div>`;
   if (tipo === "placa") return `<div class="item">${topo}${campoCodigo()}<input type="hidden" name="descricao">
 
       <label>Modelo da placa<select name="modelo" required><option value="">Selecione</option>${opts(MODELOS)}</select></label>
-      <label>Tamanho<select name="tamanho" required><option value="">Selecione</option>${opts(TAMANHOS)}</select></label>
-      ${qtdHTML("qtd", "Quantas placas?", true)}</div>`;
+      ${tamanhosHTML(true)}</div>`;
   if (tipo === "caixa") return `<div class="item">${topo}${campoCodigo()}<input type="hidden" name="descricao">
     <label>Motivo da carga<select name="motivo" required data-f="motivoCarga"><option value="">Selecione</option>${opts(MOTIVOS_CARGA)}</select></label>
     <label class="check"><input type="checkbox" name="placa" data-f="fazPlaca"> Fazer placa para este produto</label>
     <div class="placa-extra" hidden>
       <label>Modelo da placa<select name="modelo" disabled><option value="">Selecione</option>${opts(MODELOS)}</select></label>
-      <label>Tamanho<select name="tamanho" disabled><option value="">Selecione</option>${opts(TAMANHOS)}</select></label>
-      ${qtdHTML("qtdPlaca", "Quantas placas?", false)}
+      ${tamanhosHTML(false)}
     </div></div>`;
   if (tipo === "ajuste") return `<div class="item">${topo}${campoCodigo()}<input type="hidden" name="descricao">
     <div class="grid2">
@@ -1432,8 +1462,8 @@ async function enviarNovo(form) {
     return o;
   });
   let dados;
-  if (novoTipo === "placa") dados = { itens: lerItens() };
-  if (novoTipo === "caixa") dados = { itens: lerItens() };
+  if (novoTipo === "placa") dados = { itens: lerItens().map(o => juntarTamanhos(o, "qtd")) };
+  if (novoTipo === "caixa") dados = { itens: lerItens().map(o => o.placa ? juntarTamanhos(o, "qtdPlaca") : o) };
   if (novoTipo === "ajuste") {
     const its = lerItens();
     for (const [n, i] of its.entries()) {
@@ -1698,7 +1728,7 @@ function blocoDados(p) {
   if (p.tipo === "caixa") { const n = totalPlacas(p); return `<div class="sec-tit">Carga para os caixas · ${it.length} produto(s)${n ? ` · ${n} placa(s)` : ""}</div><div class="tab-wrap"><table>
       <thead><tr><th>Código</th><th>Descrição</th><th>Motivo</th><th>Placa</th></tr></thead>
       <tbody>${it.map(i => `<tr><td>${esc(i.plu || i.codigo)}</td><td>${esc(i.descricao || "— não encontrado na base")}${i.eanLido ? `<br><small class="muted">código lido na loja: ${esc(i.eanLido)}</small>` : ""}</td><td>${esc(i.motivo)}</td>
-        <td>${i.placa ? `<b>Sim</b> · ${esc(i.modelo)} · ${esc(i.tamanho)} · ${esc(i.qtdPlaca)} un.` : "Não"}</td></tr>`).join("")}</tbody></table></div>`; }
+        <td>${i.placa ? `<b>Sim</b> · ${esc(i.modelo)} · ${esc(i.tamanho)}${i.tamanhos ? "" : ` · ${esc(i.qtdPlaca)} un.`}` : "Não"}</td></tr>`).join("")}</tbody></table></div>`; }
   if (p.tipo === "ajuste") return `<div class="sec-tit">Ajuste de estoque · ${it.length} produto(s)</div><div class="tab-wrap"><table>
       <thead><tr><th>Código</th><th>Descrição</th><th>Sistema</th><th>Físico</th><th>Diferença</th><th>Motivo</th></tr></thead>
       <tbody>${it.map(i => { const d = difAjuste(i); return `<tr><td>${esc(i.plu || i.codigo)}</td><td>${esc(i.descricao || "— não encontrado na base")}${i.eanLido ? `<br><small class="muted">código lido na loja: ${esc(i.eanLido)}</small>` : ""}</td>
@@ -2137,6 +2167,9 @@ document.addEventListener("click", e => {
       const sel = el.parentElement.previousElementSibling; if (!sel || sel.disabled) break;
       sel.value = el.dataset.v; syncChips(sel); limparFalta(sel);
       sel.dispatchEvent(new Event("change", { bubbles: true })); seguir(sel); break; }
+    case "tmais": case "tmenos": {
+      const inp = el.closest(".tam-linha").querySelector("input"); if (inp.disabled) break;
+      inp.value = Math.max(0, (parseInt(inp.value) || 0) + (a === "tmais" ? 1 : -1)); atualizarTamanhos(el.closest(".tamanhos")); break; }
     case "mais": case "menos": {
       const inp = el.parentElement.querySelector("input"); if (inp.disabled) break;
       const n = Math.max(1, (parseInt(inp.value) || 0) + (a === "mais" ? 1 : -1)); inp.value = n; limparFalta(inp); break; }
@@ -2202,6 +2235,7 @@ document.addEventListener("change", e => {
   if (e.target.name === "balanca" || e.target.dataset?.f === "todasBal") e.target.closest(".balancas")?.classList.remove("falta");
   const f = e.target.dataset?.f;
   if (["tipo", "loja", "solic", "setor", "resp"].includes(f)) { filtros[f] = e.target.value; render(); }
+  else if (f === "tamQtd") atualizarTamanhos(e.target.closest(".tamanhos"));
   else if (f === "fazPlaca") {
     const item = e.target.closest(".item"), on = e.target.checked, box = item.querySelector(".placa-extra");
     box.hidden = !on; box.querySelectorAll("select,input").forEach(i => { i.disabled = !on; i.required = on; });
