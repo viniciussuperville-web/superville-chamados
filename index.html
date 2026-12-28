@@ -97,6 +97,8 @@ label.check input{width:18px;height:18px;accent-color:var(--verde);flex:none}
 .btn-sec{background:#fff;border:1px solid #D1D5DB;border-radius:10px;padding:10px 16px;font-weight:600;cursor:pointer}
 .btn-sec:hover{border-color:var(--verde)}
 .btn-link{background:none;border:0;color:var(--verde-esc);font-weight:700;cursor:pointer;padding:0;margin-bottom:8px}
+.btn-camera{display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-size:17px;min-height:54px}
+.aviso-depois{display:block;margin:4px auto 0;font-size:14px;color:var(--muted)}
 .pre-placa{width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid var(--borda)}
 .agora{background:#fff;border:1px solid var(--borda);border-left:4px solid var(--verde);border-radius:14px;padding:12px 12px 6px;margin:0 0 12px}
 .agora-tit{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}.agora-tit small{color:var(--muted);font-size:12px}
@@ -405,7 +407,7 @@ const FIREBASE_CONFIG = {
 };
 
 const LOJAS = ["Vila Romana"];                         // piloto. Depois: "Vila Leopoldina", "Santo Amaro", "Pio XI"
-const VERSAO_APP = "2026.12.12-1";                   // mude a cada publicação: telas abertas se atualizam sozinhas
+const VERSAO_APP = "2026.12.28-1";                   // mude a cada publicação: telas abertas se atualizam sozinhas
 const PRAZO_URGENTE_MIN = 15;                        // chamado URGENTE: prazo do escritório em minutos (vale para qualquer tipo) · fase de testes, pode mudar
 const PRAZO_NORMAL_H = 1;                            // chamado NORMAL: prazo do escritório em horas. Passou disso, vira urgente · fase de testes, pode mudar
 // Prazos antigos (chamados abertos antes de 24/11/2026 não guardavam o prazo): urgente 30 min, normal 2h
@@ -1811,30 +1813,10 @@ function fotoPlacaHTML(p) {
     <p class="muted" style="margin:6px 0 10px">Registrada por <b>${esc(p.placaColocadaPor || "loja")}</b> em ${fmtData(p.placaColocadaEm)}</p>`;
   if (!pedeFotoPlaca(p)) return "";
   if (isEsc()) return `<div class="banner neutro">📷 Aguardando a loja tirar a foto da placa colocada.</div>`;
-  const pre = fotoPlacaPre && fotoPlacaPre.id === p.id ? fotoPlacaPre.foto : "";
-  const botoes = (r1, r2) => `<div class="fotos-botoes">
-        <label class="btn-foto"><input type="file" accept="image/*" capture="environment" data-fotoplaca class="sr-sel"><span class="ico">📷</span>${r1}</label>
-        <label class="btn-foto"><input type="file" accept="image/*" data-fotoplaca class="sr-sel"><span class="ico">🖼️</span>${r2}</label>
-      </div>`;
-  if (pre) return `<div class="card-foto-placa">
-      <b>📸 Confira a foto da placa</b>
-      <img class="pre-placa" src="${pre}" alt="Foto da placa colocada">
-      <button class="btn btn-full" data-act="enviarFotoPlaca">✅ Enviar foto</button>
-      <span class="muted" style="text-align:center">Ao enviar, a foto vai para o escritório, o gestor e os gerentes.</span>
-      ${botoes("Tirar outra", "Escolher outra")}</div>`;
   return `<div class="card-foto-placa">
-      <b>📸 Placa entregue! Agora anexe a foto dela já colocada</b>
-      <span><b>1.</b> Tire a foto (ou escolha da galeria) · <b>2.</b> Toque em <b>Enviar foto</b></span>
-      ${botoes("Tirar foto", "Galeria")}</div>`;
-}
-let fotoPlacaPre = null;   // foto escolhida, esperando a pessoa tocar em "Enviar foto"
-async function prepararFotoPlaca(file) {
-  if (!file || !aberto) return;
-  const card = document.querySelector(".card-foto-placa"); if (card) card.innerHTML = `<b>Preparando a foto…</b>`;
-  try { fotoPlacaPre = { id: aberto, foto: await comprimir(file, 900, 0.55) }; }   // ~60 a 100 KB
-  catch (e) { toast("Não foi possível abrir a foto. Tente de novo.", "erro"); }
-  renderDetalhe();
-  document.querySelector("[data-act=enviarFotoPlaca]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      <b>📸 Placa entregue! Tire a foto dela já colocada</b>
+      <label class="btn btn-full btn-camera"><input type="file" accept="image/*" capture="environment" data-fotoplaca="${esc(p.id)}" class="sr-sel">📷 Tirar foto e concluir</label>
+      <span class="muted" style="text-align:center">A foto é anexada sozinha ao chamado e vai para o escritório, o gestor e os gerentes.</span></div>`;
 }
 async function carregarFotoPlaca() {
   const box = $("#fotoPlaca"); if (!box || box.dataset.ok) return;
@@ -1844,17 +1826,20 @@ async function carregarFotoPlaca() {
     box.innerHTML = src ? `<button class="foto grande" data-act="verFotoSrc"><img src="${esc(src)}" alt="Foto da placa colocada"></button>` : `<span class="muted">Foto não encontrada.</span>`;
   } catch (e) { box.innerHTML = `<span class="muted">Não foi possível carregar a foto.</span>`; delete box.dataset.ok; }
 }
-async function enviarFotoPlaca() {
-  const p = PEDIDOS.find(x => x.id === aberto); if (!p || !fotoPlacaPre || fotoPlacaPre.id !== p.id) return;
+// Tirou a foto: já comprime, anexa ao chamado e avisa (sem passo extra)
+async function enviarFotoPlaca(id, file) {
+  const p = PEDIDOS.find(x => x.id === id); if (!p || !file) return;
+  if (p.placaColocadaEm) { toast("A foto desta placa já foi registrada.", "ok"); return; }
   const card = document.querySelector(".card-foto-placa"); if (card) card.innerHTML = `<b>Enviando a foto…</b>`;
+  toast("Enviando a foto da placa…");
   try {
-    const foto = fotoPlacaPre.foto;
+    const foto = await comprimir(file, 900, 0.55);   // ~60 a 100 KB
     const onde = await Store.salvarAnexo(p, "placa", foto);
     const patch = { placaColocadaEm: Date.now(), placaColocadaPor: quemSou() || "", fotoPlaca: onde };
     if (onde === "inline") patch.fotoPlacaInline = foto;
     await Store.atualizar(p.id, patch, "Placa colocada: foto registrada");
-    fotoPlacaPre = null; avisarServidor(p.id, "foto");
-    toast("Foto enviada ao escritório, gestor e gerentes. Obrigado!", "ok");
+    avisarServidor(p.id, "foto");
+    toast("✅ Foto anexada ao chamado. Obrigado!", "ok");
   } catch (e) { console.error(e); toast("Não foi possível enviar a foto: " + (e.code || e.message), "erro"); renderDetalhe(); }
 }
 
@@ -1998,7 +1983,9 @@ function renderAviso() {
   const av = avisos[avisos.length - 1], resto = avisos.length - 1;
   box.innerHTML = `<div class="aviso-top" style="--c:${av.cor};cursor:pointer" data-act="avisoAbrir" data-id="${esc(av.id)}"><div class="aviso-ico">${av.icone}</div><b>${esc(av.titulo)}</b><span>${esc(av.sub)}</span></div>
     <div class="aviso-corpo"><div class="num">${num4(av.numero)}</div>${av.texto}${resto ? `<div class="mais">+ ${resto} outro${resto > 1 ? "s" : ""} aviso${resto > 1 ? "s" : ""}</div>` : ""}</div>
-    <div class="aviso-acoes"><button class="btn" data-act="avisoAbrir" data-id="${esc(av.id)}">${av.botao}</button><button class="btn-sec" data-act="avisoFechar">${resto ? "Próximo aviso" : "OK, entendi"}</button></div>`;
+    ${av.foto
+      ? `<div class="aviso-acoes"><label class="btn btn-camera"><input type="file" accept="image/*" capture="environment" data-fotoplaca="${esc(av.id)}" class="sr-sel">📷 Tirar foto e concluir</label><button class="btn-link aviso-depois" data-act="avisoFechar">${resto ? "Próximo aviso" : "Tirar depois"}</button></div>`
+      : `<div class="aviso-acoes"><button class="btn" data-act="avisoAbrir" data-id="${esc(av.id)}">${av.botao}</button><button class="btn-sec" data-act="avisoFechar">${resto ? "Próximo aviso" : "OK, entendi"}</button></div>`}`;
   fundo.hidden = false;
 }
 // Loja: lembra neste celular quais "resolvidos" já foram avisados, para avisar também os que
@@ -2013,9 +2000,9 @@ function avisoResolvido(p) {
   mostrarAviso({ id: p.id, numero: p.numero, urgente: false, resolvido: true, cor: "#3BB072", icone: "✅",
     titulo: p.reabertoEm ? "Chamado reaberto foi resolvido!" : "Chamado resolvido!", sub: "O escritório já entregou na loja",
     texto: pedeFotoPlaca(p)
-      ? `<b>${esc(t.nome)}</b> entregue para <b>${esc(p.entreguePara || "a loja")}</b>.<br>📸 Agora <b>tire a foto da placa colocada</b> para fechar o chamado.`
+      ? `<b>${esc(t.nome)}</b> entregue para <b>${esc(p.entreguePara || "a loja")}</b>.<br>📸 Coloque a placa e <b>toque no botão abaixo</b>: a câmera abre e a foto já fica anexada ao chamado.`
       : `<b>${esc(t.nome)}</b><br>Resolvido por <b>${esc(p.resolvidoPor || p.responsavelNome || "escritório")}</b>.<br><span class="muted">Não chegou? Abra o chamado e toque em <b>Não recebi</b>.</span>`,
-    botao: pedeFotoPlaca(p) ? "Tirar foto da placa" : "Ver chamado" });
+    botao: pedeFotoPlaca(p) ? "Tirar foto da placa" : "Ver chamado", foto: pedeFotoPlaca(p) });
 }
 function avisosResolvidosLoja(lista) {
   if (!ehLoja() || !Pessoa.ler()) return;
@@ -2212,7 +2199,6 @@ document.addEventListener("click", e => {
     case "testarAviso": liberarSom(); mostrarAviso({ id: "teste", numero: 0, urgente: false, resolvido: true, cor: "#3BB072", icone: "✅", titulo: "Teste de aviso", sub: "É assim que chega quando o escritório resolve", texto: "Se você ouviu o som, está tudo certo! 👍", botao: "OK" }); setTimeout(() => avisoDoSistema({ id: "teste", numero: 0, titulo: "Teste de aviso", texto: "Assim chega o aviso com o celular bloqueado." }), 300); break;
     case "avisoFechar": avisos.pop(); renderAviso(); break;
     case "agoraMais": agoraMais = !agoraMais; render(); break;
-    case "enviarFotoPlaca": enviarFotoPlaca(); break;
     case "avisoAbrir": abrirDoAviso(el.dataset.id); break;
     case "ativarAvisos": liberarSom(); try { Notification.requestPermission().then(p => { const bx = $("#boxAvisos"); if (bx) bx.outerHTML = caixaAvisosHTML(); else render(); if (p === "granted") { somResolvido(); registrarPush(); toast("Avisos ativados! O celular vai apitar quando o chamado for resolvido.", "ok"); } }); } catch (e) {} break;
     case "fechar": fecharDetalhe(); break;
@@ -2253,7 +2239,12 @@ document.addEventListener("change", e => {
   else if (f === "prioridade") { const u = e.target.value === "urgente"; $("#urgAviso").hidden = !u; $("#obsRot").textContent = u ? "Por que é urgente? (obrigatório)" : "Observação (opcional)"; const o = document.querySelector("#fNovo [name=obs]"); if (o) o.required = u; }
   else if (f === "meus") { filtros.meus = e.target.checked; render(); }
   else if (e.target.dataset?.foto !== undefined && e.target.type === "file") { addFotos([...e.target.files]); e.target.value = ""; }
-  else if (e.target.dataset?.fotoplaca !== undefined && e.target.type === "file") { prepararFotoPlaca(e.target.files[0]); e.target.value = ""; }
+  else if (e.target.dataset?.fotoplaca !== undefined && e.target.type === "file") {
+    const id = e.target.dataset.fotoplaca || aberto, file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    if (e.target.closest("#avisoBox")) abrirDoAviso(id);   // veio do pop-up: fecha o aviso e mostra o chamado
+    enviarFotoPlaca(id, file);
+  }
 });
 const limparFalta = el => { const f = el?.closest?.(".falta"); if (f) { f.classList.remove("falta"); $("#toast")?.classList.remove("show"); } };
 document.addEventListener("input", e => {

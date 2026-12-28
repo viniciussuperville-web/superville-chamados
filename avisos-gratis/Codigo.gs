@@ -32,7 +32,7 @@ function doPost(e) {
       enviados += enviar_(tokensEscritorio_(), { titulo: (p.prioridade === "urgente" ? "URGENTE · " : "") + "Chamado novo " + n, texto: tipo + " · Loja " + p.loja + " · " + (p.solicitanteNome || "") }, b.id);
     } else if (b.evento === "resolvido" && p.status === "concluido") {
       enviados += enviar_([p.pushToken, p.reabertoPorToken], p.tipo === "placa"
-        ? { titulo: "Placa entregue! " + n, texto: "Entregue para " + (p.entreguePara || "a loja") + ". Toque aqui, anexe a foto da placa colocada e toque em Enviar foto." }
+        ? { titulo: "Placa entregue! " + n, texto: "Entregue para " + (p.entreguePara || "a loja") + ". Toque aqui e tire a foto da placa colocada: ela já fica anexada ao chamado." }
         : { titulo: "Chamado resolvido " + n, texto: tipo + " resolvido por " + (p.resolvidoPor || "escritório") + "." }, b.id);
       enviados += enviar_(tokensGestor_(), { titulo: "✅ Resolvido " + n + " · Loja " + p.loja, texto: tipo + " · por " + (p.resolvidoPor || "escritório") + (p.entreguePara ? " · entregue para " + p.entreguePara : "") }, b.id);
     } else if (b.evento === "reaberto" && p.contestado) {
