@@ -32,13 +32,16 @@ function doPost(e) {
       enviados += enviar_(tokensEscritorio_(), { titulo: (p.prioridade === "urgente" ? "URGENTE · " : "") + "Chamado novo " + n, texto: tipo + " · Loja " + p.loja + " · " + (p.solicitanteNome || "") }, b.id);
     } else if (b.evento === "resolvido" && p.status === "concluido") {
       enviados += enviar_([p.pushToken, p.reabertoPorToken], p.tipo === "placa"
-        ? { titulo: "Placa entregue! " + n, texto: "Entregue para " + (p.entreguePara || "a loja") + ". Toque aqui e tire a foto da placa colocada: ela já fica anexada ao chamado." }
+        ? { titulo: "Placa entregue! " + n, texto: "Entregue para " + (p.entreguePara || "a loja") + ". Coloque a placa, toque aqui e tire a foto: ela já fica anexada e o chamado é concluído." }
         : { titulo: "Chamado resolvido " + n, texto: tipo + " resolvido por " + (p.resolvidoPor || "escritório") + "." }, b.id);
       enviados += enviar_(tokensGestor_(), { titulo: "✅ Resolvido " + n + " · Loja " + p.loja, texto: tipo + " · por " + (p.resolvidoPor || "escritório") + (p.entreguePara ? " · entregue para " + p.entreguePara : "") }, b.id);
     } else if (b.evento === "reaberto" && p.contestado) {
       enviados += enviar_(tokensEscritorio_(), { titulo: "Chamado REABERTO " + n, texto: (p.reabertoPorNome || "A loja") + ": " + (p.motivoReabertura || "não recebeu") }, b.id);
     } else if (b.evento === "foto" && p.placaColocadaEm) {
-      enviados += enviar_(tokensEscritorio_().concat(tokensGerentes_(p.loja)), { titulo: "📸 Placa colocada " + n + " · Loja " + p.loja, texto: (p.placaColocadaPor || "A loja") + " enviou a foto da placa na gôndola. Toque para ver." }, b.id);
+      // quem assumiu recebe "concluído"; os demais do escritório, o gestor e os gerentes recebem "placa colocada"
+      const doResp = p.responsavelUid ? nomes_(consultar_("tokens", [igual_("uid", p.responsavelUid)])) : [];
+      enviados += enviar_(doResp, { titulo: "✅ Chamado concluído " + n + " · Loja " + p.loja, texto: (p.placaColocadaPor || "A loja") + " colocou a placa e anexou a foto. Toque para ver." }, b.id);
+      enviados += enviar_(tokensEscritorio_().concat(tokensGerentes_(p.loja)).filter(t => doResp.indexOf(t) < 0), { titulo: "📸 Placa colocada " + n + " · Loja " + p.loja, texto: (p.placaColocadaPor || "A loja") + " enviou a foto da placa na gôndola. Toque para ver." }, b.id);
     } else if (b.evento === "cancelado" && p.status === "cancelado") {
       enviados += enviar_(tokensGestor_(), { titulo: "🚫 Cancelado " + n + " · Loja " + p.loja, texto: tipo + " · por " + (p.canceladoPor || "escritório") }, b.id);
     }

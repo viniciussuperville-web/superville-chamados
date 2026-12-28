@@ -98,6 +98,7 @@ label.check input{width:18px;height:18px;accent-color:var(--verde);flex:none}
 .btn-sec:hover{border-color:var(--verde)}
 .btn-link{background:none;border:0;color:var(--verde-esc);font-weight:700;cursor:pointer;padding:0;margin-bottom:8px}
 .btn-camera{display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;font-size:17px;min-height:54px}
+.aviso-obrig{display:block;text-align:center;font-size:13px;color:var(--muted);margin-top:6px}
 .aviso-depois{display:block;margin:4px auto 0;font-size:14px;color:var(--muted)}
 .pre-placa{width:100%;max-height:340px;object-fit:contain;border-radius:10px;background:#fff;border:1px solid var(--borda)}
 .agora{background:#fff;border:1px solid var(--borda);border-left:4px solid var(--verde);border-radius:14px;padding:12px 12px 6px;margin:0 0 12px}
@@ -407,7 +408,7 @@ const FIREBASE_CONFIG = {
 };
 
 const LOJAS = ["Vila Romana"];                         // piloto. Depois: "Vila Leopoldina", "Santo Amaro", "Pio XI"
-const VERSAO_APP = "2026.12.28-1";                   // mude a cada publicação: telas abertas se atualizam sozinhas
+const VERSAO_APP = "2026.12.28-2";                   // mude a cada publicação: telas abertas se atualizam sozinhas
 const PRAZO_URGENTE_MIN = 15;                        // chamado URGENTE: prazo do escritório em minutos (vale para qualquer tipo) · fase de testes, pode mudar
 const PRAZO_NORMAL_H = 1;                            // chamado NORMAL: prazo do escritório em horas. Passou disso, vira urgente · fase de testes, pode mudar
 // Prazos antigos (chamados abertos antes de 24/11/2026 não guardavam o prazo): urgente 30 min, normal 2h
@@ -469,6 +470,8 @@ const STATUS = {
   cancelado: { nome: "Cancelado",          cor: "#8A8F8C" }
 };
 const ATIVOS = ["aberto", "andamento"];
+const AGUARDA_FOTO = { nome: "Entregue · falta a foto", cor: "#E8710A" };
+const statusDe = p => (pedeFotoPlaca(p) ? AGUARDA_FOTO : STATUS[p.status]) || { nome: p.status, cor: "#999" };
 
 const DEMO_USERS = [
   { uid: "d1", nome: "Loja Vila Romana (demo)", perfil: "solicitante", cargo: "Loja",       loja: "Vila Romana" },
@@ -1105,7 +1108,7 @@ function montarTopo() {
   const E = isEsc();
   const abas = E
     ? [["fila", "Fila", cnt("aberto")], ...(isGestor() ? [["painel", "Painel", 0]] : []), ["sugestoes", "💡 Sugestões", isGestor() && Array.isArray(SUGS) ? SUGS.filter(x => !x.lida).length : 0]]
-    : [["novo", "Novo chamado", 0], ["meus", "Meus chamados", PEDIDOS.filter(p => ATIVOS.includes(p.status) && ehMeu(p)).length], ["sugestoes", "💡 Sugestões", 0]];
+    : [["novo", "Novo chamado", 0], ["meus", "Meus chamados", PEDIDOS.filter(p => (ATIVOS.includes(p.status) || pedeFotoPlaca(p)) && ehMeu(p)).length], ["sugestoes", "💡 Sugestões", 0]];
   t.innerHTML = `<header>${logoHTML()}
     <div class="h-tit"><b>Portal de Chamados</b><small>${isGestor() ? "Gestor · acesso total" : E ? "Escritório" : "Loja " + esc(P.loja)}${Store.modo === "demo" ? " · modo demonstração" : ""}</small></div>
     <div class="h-user">${ehLoja() && Pessoa.ler() ? `<b>${esc(Pessoa.ler().nome)}</b>${esc(Pessoa.ler().cargo)}` : `<b>${esc(P.nome)}</b>${esc(P.cargo || "")}`}</div>
@@ -1529,7 +1532,7 @@ function filtrar() {
 }
 
 function cardPedido(p) {
-  const t = TIPOS[p.tipo] || { curto: p.tipo, cor: "#999" }, s = STATUS[p.status] || { nome: p.status, cor: "#999" };
+  const t = TIPOS[p.tipo] || { curto: p.tipo, cor: "#999" }, s = statusDe(p);
   return `<button class="chamado" data-act="abrir" data-id="${esc(p.id)}" style="--c:${t.cor};--f:${s.cor}">
     <div class="chamado-l1"><span class="num">${num4(p.numero)}</span><span class="tag" style="--c:${t.cor}">${t.curto}</span>
       ${tagPrio(p)}${atrasado(p) && p.prioridade === "urgente" ? '<span class="tag atr">Atrasado</span>' : ""}
@@ -1775,9 +1778,14 @@ function acoesHTML(p) {
 
 function trilhaHTML(p) {
   if (p.status === "cancelado") return "";
-  const idx = { aberto: 0, andamento: 1, concluido: 2 }[p.status] ?? 0;
-  return `<div class="trilha">${[["aberto", "Pendente"], ["andamento", "Em atendimento"], ["concluido", "Concluído"]].map(([k, n], i) =>
-    `<div class="${i < idx ? "feito" : i === idx ? "atual" : ""}" style="--c:${STATUS[k].cor}"><i></i><span>${n}</span></div>`).join("")}</div>`;
+  // placa (desde a foto obrigatória): só fica "Concluído" depois que a loja anexa a foto da placa colocada
+  const placa = p.tipo === "placa" && (p.concluidoEm || Date.now()) > DATA_FOTO_PLACA;
+  const etapas = placa ? [["aberto", "Pendente"], ["andamento", "Em atendimento"], ["entregue", "Entregue · foto"], ["concluido", "Concluído"]]
+    : [["aberto", "Pendente"], ["andamento", "Em atendimento"], ["concluido", "Concluído"]];
+  const idx = p.status === "concluido" ? (placa ? (p.placaColocadaEm ? 3 : 2) : 2) : ({ aberto: 0, andamento: 1 }[p.status] ?? 0);
+  const cor = k => k === "entregue" ? AGUARDA_FOTO.cor : STATUS[k].cor;
+  return `<div class="trilha">${etapas.map(([k, n], i) =>
+    `<div class="${i < idx || (i === idx && k === "concluido") ? "feito" : i === idx ? "atual" : ""}" style="--c:${cor(k)}"><i></i><span>${n}</span></div>`).join("")}</div>`;
 }
 function vDetalhe(p) {
   const t = TIPOS[p.tipo] || { nome: p.tipo, cor: "#999" }, s = STATUS[p.status] || { nome: p.status, cor: "#999" }, E = isEsc();
@@ -1805,7 +1813,9 @@ function vDetalhe(p) {
 
 // Placa de oferta entregue: quem abriu registra a foto da placa já colocada na loja (fecha o circuito)
 const pedeFotoPlaca = p => p.tipo === "placa" && p.status === "concluido" && !p.placaColocadaEm && (p.concluidoEm || 0) > DATA_FOTO_PLACA;
-const DATA_FOTO_PLACA = new Date("2026-11-24T17:10:00-03:00").getTime();   // só placas entregues a partir de 24/11/2026 17h10 (as anteriores não pedem foto)
+const DATA_FOTO_PLACA = new Date("2026-11-24T17:10:00-03:00").getTime();
+const DATA_FOTO_OBRIGATORIA = new Date("2026-12-28T17:50:00-03:00").getTime();   // a partir daqui o aviso não fecha sem a foto
+const fotoObrigatoria = p => pedeFotoPlaca(p) && (p.concluidoEm || 0) > DATA_FOTO_OBRIGATORIA;   // só placas entregues a partir de 24/11/2026 17h10 (as anteriores não pedem foto)
 function fotoPlacaHTML(p) {
   if (p.tipo !== "placa") return "";
   if (p.placaColocadaEm) return `<div class="sec-tit">📸 Placa colocada</div>
@@ -1840,6 +1850,8 @@ async function enviarFotoPlaca(id, file) {
     await Store.atualizar(p.id, patch, "Placa colocada: foto registrada");
     avisarServidor(p.id, "foto");
     toast("✅ Foto anexada ao chamado. Obrigado!", "ok");
+    mostrarAviso({ id: p.id + ":ok", numero: p.numero, urgente: false, resolvido: true, cor: "#3BB072", icone: "✅",
+      titulo: "Chamado concluído!", sub: "Foto da placa anexada", texto: `<b>Placa de oferta</b> colocada e registrada.<br>Obrigado, o chamado foi concluído.`, botao: "Ver chamado" });
   } catch (e) { console.error(e); toast("Não foi possível enviar a foto: " + (e.code || e.message), "erro"); renderDetalhe(); }
 }
 
@@ -1972,6 +1984,7 @@ function mostrarAviso(av) {
 // Abre o chamado a partir do pop-up (do portal ou do sistema)
 function abrirDoAviso(id) {
   avisos = avisos.filter(a => a.id !== id); renderAviso();
+  if (String(id).endsWith(":ok")) id = id.slice(0, -3);
   if (id === "teste") return;
   if (!isEsc()) { aba = "meus"; resetFiltros(); render(); }
   else if (aba !== "fila") { aba = "fila"; render(); }
@@ -1984,7 +1997,7 @@ function renderAviso() {
   box.innerHTML = `<div class="aviso-top" style="--c:${av.cor};cursor:pointer" data-act="avisoAbrir" data-id="${esc(av.id)}"><div class="aviso-ico">${av.icone}</div><b>${esc(av.titulo)}</b><span>${esc(av.sub)}</span></div>
     <div class="aviso-corpo"><div class="num">${num4(av.numero)}</div>${av.texto}${resto ? `<div class="mais">+ ${resto} outro${resto > 1 ? "s" : ""} aviso${resto > 1 ? "s" : ""}</div>` : ""}</div>
     ${av.foto
-      ? `<div class="aviso-acoes"><label class="btn btn-camera"><input type="file" accept="image/*" capture="environment" data-fotoplaca="${esc(av.id)}" class="sr-sel">📷 Tirar foto e concluir</label><button class="btn-link aviso-depois" data-act="avisoFechar">${resto ? "Próximo aviso" : "Tirar depois"}</button></div>`
+      ? `<div class="aviso-acoes"><label class="btn btn-camera"><input type="file" accept="image/*" capture="environment" data-fotoplaca="${esc(av.id)}" class="sr-sel">📷 Tirar foto e concluir</label>${av.obrigatoria ? `<span class="aviso-obrig">A foto é obrigatória para concluir o chamado.</span>` : `<button class="btn-link aviso-depois" data-act="avisoFechar">${resto ? "Próximo aviso" : "Tirar depois"}</button>`}</div>`
       : `<div class="aviso-acoes"><button class="btn" data-act="avisoAbrir" data-id="${esc(av.id)}">${av.botao}</button><button class="btn-sec" data-act="avisoFechar">${resto ? "Próximo aviso" : "OK, entendi"}</button></div>`}`;
   fundo.hidden = false;
 }
@@ -1998,11 +2011,11 @@ const Avisados = {
 function avisoResolvido(p) {
   const t = TIPOS[p.tipo] || { nome: "" };
   mostrarAviso({ id: p.id, numero: p.numero, urgente: false, resolvido: true, cor: "#3BB072", icone: "✅",
-    titulo: p.reabertoEm ? "Chamado reaberto foi resolvido!" : "Chamado resolvido!", sub: "O escritório já entregou na loja",
+    titulo: pedeFotoPlaca(p) ? "Placa entregue!" : p.reabertoEm ? "Chamado reaberto foi resolvido!" : "Chamado resolvido!", sub: pedeFotoPlaca(p) ? "Falta só a foto para concluir" : "O escritório já entregou na loja",
     texto: pedeFotoPlaca(p)
-      ? `<b>${esc(t.nome)}</b> entregue para <b>${esc(p.entreguePara || "a loja")}</b>.<br>📸 Coloque a placa e <b>toque no botão abaixo</b>: a câmera abre e a foto já fica anexada ao chamado.`
+      ? `<b>${esc(t.nome)}</b> entregue para <b>${esc(p.entreguePara || "a loja")}</b>.<br>📸 Coloque a placa na gôndola e <b>toque no botão abaixo</b>: a câmera abre, a foto já fica anexada e o chamado é concluído.`
       : `<b>${esc(t.nome)}</b><br>Resolvido por <b>${esc(p.resolvidoPor || p.responsavelNome || "escritório")}</b>.<br><span class="muted">Não chegou? Abra o chamado e toque em <b>Não recebi</b>.</span>`,
-    botao: pedeFotoPlaca(p) ? "Tirar foto da placa" : "Ver chamado", foto: pedeFotoPlaca(p) });
+    botao: pedeFotoPlaca(p) ? "Tirar foto da placa" : "Ver chamado", foto: pedeFotoPlaca(p), obrigatoria: fotoObrigatoria(p) });
 }
 function avisosResolvidosLoja(lista) {
   if (!ehLoja() || !Pessoa.ler()) return;
@@ -2017,6 +2030,11 @@ function avisosResolvidosLoja(lista) {
   const novos = meusOk.filter(p => !set.has(chave(p)) && !(set.has(p.id) && !p.reabertoEm) && (p.concluidoEm || 0) > limite).sort((a, b) => (a.concluidoEm || 0) - (b.concluidoEm || 0));
   novos.forEach(avisoResolvido);
   if (novos.length) Avisados.gravar([...ja, ...novos.map(chave)]);
+  // foto obrigatória ainda não tirada: o aviso volta até a pessoa tirar
+  meusOk.filter(p => fotoObrigatoria(p) && !avisos.some(a => a.id === p.id)).forEach(avisoResolvido);
+  // foto já anexada (por este ou outro celular): tira o aviso da tela
+  const antes = avisos.length; avisos = avisos.filter(a => !(a.foto && lista.find(p => p.id === a.id)?.placaColocadaEm));
+  if (avisos.length !== antes) renderAviso();
 }
 function avisosDe(lista) {
   avisosResolvidosLoja(lista);
@@ -2024,9 +2042,10 @@ function avisosDe(lista) {
   const veio = p => conhecidos.has(p.id);
   // foto da placa colocada: escritório, gestor e gerentes
   if (isEsc() || ehGerenteAqui()) lista.filter(p => veio(p) && p.placaColocadaEm && !fotoAnt.get(p.id)).forEach(p => {
-    mostrarAviso({ id: p.id, numero: p.numero, urgente: false, resolvido: true, cor: "#3BB072", icone: "📸",
-      titulo: "Placa colocada!", sub: `Loja ${p.loja} · foto enviada`,
-      texto: `<b>${esc(p.placaColocadaPor || "A loja")}</b> enviou a foto da placa na gôndola.`, botao: "Ver foto" });
+    const meu = isEsc() && p.responsavelUid && p.responsavelUid === Store.perfil?.uid;   // quem assumiu o chamado
+    mostrarAviso({ id: p.id, numero: p.numero, urgente: false, resolvido: true, cor: "#3BB072", icone: meu ? "✅" : "📸",
+      titulo: meu ? "Chamado concluído!" : "Placa colocada!", sub: `Loja ${p.loja} · foto da placa recebida`,
+      texto: `<b>${esc(p.placaColocadaPor || "A loja")}</b> colocou a placa e anexou a foto.${meu ? "<br>Seu chamado foi <b>concluído</b>." : ""}`, botao: "Ver foto" });
   });
   // gestor: resolvidos e cancelados também chegam
   if (isGestor()) {
@@ -2197,7 +2216,7 @@ document.addEventListener("click", e => {
       inp.dispatchEvent(new Event("input", { bubbles: true })); inp.focus(); break; }
     case "limparFiltros": resetFiltros(); render(); break;
     case "testarAviso": liberarSom(); mostrarAviso({ id: "teste", numero: 0, urgente: false, resolvido: true, cor: "#3BB072", icone: "✅", titulo: "Teste de aviso", sub: "É assim que chega quando o escritório resolve", texto: "Se você ouviu o som, está tudo certo! 👍", botao: "OK" }); setTimeout(() => avisoDoSistema({ id: "teste", numero: 0, titulo: "Teste de aviso", texto: "Assim chega o aviso com o celular bloqueado." }), 300); break;
-    case "avisoFechar": avisos.pop(); renderAviso(); break;
+    case "avisoFechar": if (avisos[avisos.length - 1]?.obrigatoria) break; avisos.pop(); renderAviso(); break;
     case "agoraMais": agoraMais = !agoraMais; render(); break;
     case "avisoAbrir": abrirDoAviso(el.dataset.id); break;
     case "ativarAvisos": liberarSom(); try { Notification.requestPermission().then(p => { const bx = $("#boxAvisos"); if (bx) bx.outerHTML = caixaAvisosHTML(); else render(); if (p === "granted") { somResolvido(); registrarPush(); toast("Avisos ativados! O celular vai apitar quando o chamado for resolvido.", "ok"); } }); } catch (e) {} break;
